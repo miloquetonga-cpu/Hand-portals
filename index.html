@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Hand Portals</title>
+<style>
+  :root{
+    --gold:#ffc94a; --orange:#ff7a1a; --ink:#fff7e6;
+    --pill:rgba(10,6,2,.55); --line:rgba(255,190,90,.28);
+    --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;
+    touch-action:none;-webkit-user-select:none;user-select:none;color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  #scene{position:fixed;left:0;top:0;display:block;z-index:1}
+  /* El video real queda a pantalla completa DEBAJO del canvas: Chrome Android puede
+     pausar o dejar de decodificar videos diminutos/invisibles, así que no se oculta. */
+  #video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);
+    z-index:0;pointer-events:none;background:#000}
+  .hud.off{display:none}
+  .spin{width:34px;height:34px;margin:6px auto 4px;border-radius:50%;border:3px solid rgba(255,190,90,.25);
+    border-top-color:var(--gold);animation:spin 0.9s linear infinite;display:none}
+  .spin.show{display:block}
+  .note{display:none;margin-top:12px;font-size:12px;line-height:1.4;opacity:.75}
+  .note.show{display:block}
+  .go.hide{display:none}
+
+  /* ---------- HUD ---------- */
+  .hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+  .top{position:absolute;left:calc(10px + var(--sal));right:calc(10px + var(--sar));
+    top:calc(10px + var(--sat));display:flex;justify-content:space-between;gap:8px}
+  .pill{display:flex;align-items:center;gap:8px;height:34px;padding:0 13px;border-radius:17px;
+    background:var(--pill);border:1px solid var(--line);font-size:13px;font-weight:600;
+    letter-spacing:.2px;white-space:nowrap}
+  .dot{width:10px;height:10px;border-radius:50%;background:#666;flex:none;transition:background .2s,box-shadow .2s}
+  .dot.hand{background:#4ade80;box-shadow:0 0 8px #4ade80}
+  .dot.point{background:var(--gold);box-shadow:0 0 10px var(--gold)}
+  .dot.err{background:#f87171}
+  .count b{font-size:15px;color:var(--gold);min-width:1ch;text-align:right}
+  .ring-ico{width:15px;height:15px;border-radius:50%;border:2.5px solid var(--orange);box-shadow:0 0 6px var(--orange)}
+
+  .bottom{position:absolute;left:calc(14px + var(--sal));right:calc(14px + var(--sar));
+    bottom:calc(14px + var(--sab));display:flex;justify-content:space-between;align-items:flex-end}
+  .btn{pointer-events:auto;width:56px;height:56px;border-radius:50%;border:1px solid var(--line);
+    background:var(--pill);color:var(--ink);display:grid;place-items:center;padding:0;cursor:pointer;
+    transition:transform .12s, background .2s}
+  .btn:active{transform:scale(.9);background:rgba(255,140,40,.35)}
+  .btn svg{width:26px;height:26px}
+  .btn.off{border-color:rgba(248,113,113,.5)}
+  .mid{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0 10px}
+  .hint{max-width:280px;text-align:center;font-size:13px;line-height:1.35;padding:7px 12px;border-radius:12px;
+    background:var(--pill);border:1px solid var(--line);transition:opacity .4s}
+  .hint.hide{opacity:0}
+  .mark{font-size:9px;letter-spacing:2px;opacity:.22;font-weight:700}
+
+  /* ---------- Pantalla de inicio / errores ---------- */
+  #overlay{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;
+    padding:24px calc(24px + var(--sar)) calc(24px + var(--sab)) calc(24px + var(--sal));
+    background:radial-gradient(circle at 50% 38%, #2a1405 0%, #0b0602 55%, #000 100%)}
+  #overlay.hidden{display:none}
+  .card{width:100%;max-width:360px;text-align:center}
+  .logo{width:132px;height:132px;margin:0 auto 18px;border-radius:50%;position:relative;
+    background:radial-gradient(circle, #e9f6ff 0 54%, transparent 56%);
+    box-shadow:0 0 0 3px #ffb347, 0 0 18px 6px rgba(255,140,30,.75), inset 0 0 22px rgba(255,120,20,.9);
+    animation:spin 6s linear infinite}
+  .logo::before,.logo::after{content:"";position:absolute;inset:-9px;border-radius:50%;
+    border:2px dashed rgba(255,210,110,.75)}
+  .logo::after{inset:-16px;border:1.5px dotted rgba(255,140,40,.6);animation:spin 3s linear infinite reverse}
+  .logo span{position:absolute;inset:0;display:grid;place-items:center;font-size:11px;font-weight:800;
+    letter-spacing:1px;color:#1b2a3a;opacity:.55;animation:spin 6s linear infinite reverse}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  h1{margin:0 0 6px;font-size:30px;letter-spacing:4px;font-weight:900;
+    background:linear-gradient(90deg,#ffd36b,#ff7a1a);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{margin:0 0 20px;opacity:.8;font-size:14px}
+  .steps{text-align:left;margin:0 auto 22px;padding:0;list-style:none;font-size:14px;line-height:1.4;max-width:300px}
+  .steps li{display:flex;gap:10px;align-items:flex-start;margin:0 0 10px}
+  .steps i{font-style:normal;flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;
+    font-size:12px;font-weight:800;background:rgba(255,150,40,.18);border:1px solid var(--line);color:var(--gold)}
+  .go{width:100%;height:54px;border:0;border-radius:27px;font-size:17px;font-weight:800;letter-spacing:.5px;
+    color:#2a1200;background:linear-gradient(90deg,#ffd36b,#ff8a2a);box-shadow:0 0 20px rgba(255,140,30,.45);cursor:pointer}
+  .go:active{transform:scale(.97)}
+  .go:disabled{opacity:.5}
+  .status{margin-top:14px;font-size:12px;opacity:.75;min-height:1.3em}
+  .msg{display:none;text-align:left;font-size:14px;line-height:1.45;padding:12px 14px;border-radius:12px;
+    background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.45);margin:0 0 16px}
+  .msg.show{display:block}
+  .msg b{color:#fca5a5}
+  .tiny{margin-top:16px;font-size:10px;opacity:.3;letter-spacing:2px}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<video id="video" playsinline muted disablepictureinpicture disableremoteplayback></video>
+
+<div class="hud off" id="hud">
+  <div class="top">
+    <div class="pill" id="statusPill"><span class="dot" id="dot"></span><span id="statusText">Iniciando…</span></div>
+    <div class="pill count" aria-label="Portales activos"><span class="ring-ico"></span><b id="count">0</b></div>
+  </div>
+  <div class="bottom">
+    <button class="btn" id="camBtn" aria-label="Activar o desactivar cámara">
+      <svg id="camIco" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
+    </button>
+    <div class="mid">
+      <div class="hint hide" id="hint"></div>
+      <div class="mark">7982+</div>
+    </div>
+    <button class="btn" id="clearBtn" aria-label="Eliminar todos los portales">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>
+    </button>
+  </div>
+</div>
+
+<div id="overlay">
+  <div class="card">
+    <div class="logo"><span>7982+</span></div>
+    <h1>HAND PORTALS</h1>
+    <p class="sub" id="sub">Abrí portales dibujando círculos en el aire</p>
+    <div class="msg" id="msg"></div>
+    <ul class="steps" id="steps" style="display:none">
+      <li><i>1</i><span>Poné el teléfono frente a vos, con buena luz.</span></li>
+      <li><i>2</i><span>Cerrá la mano y <b>apuntá el índice hacia la cámara</b>.</span></li>
+      <li><i>3</i><span>Dibujá un <b>círculo completo</b> en el aire con la punta del dedo.</span></li>
+    </ul>
+    <div class="spin show" id="spin"></div>
+    <button class="go hide" id="goBtn"></button>
+    <div class="note" id="note"></div>
+    <div class="status" id="mpStatus">Cargando detector de manos…</div>
+  </div>
+</div>
+
+<script type="module">
+/* =====================================================================
+   HAND PORTALS — v1
+   MediaPipe Hand Landmarker + Canvas 2D
+   ===================================================================== */
+const MP_VERSION = '0.10.14';
+const MP_BASE    = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
+const MODEL_URL  = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+const $ = id => document.getElementById(id);
+const canvas = $('scene');
+const ctx = canvas.getContext('2d', { alpha: false });
+const video = $('video');
+const TAU = Math.PI * 2;
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+/* ---------------- Estado ---------------- */
+let W = 0, H = 0, M = 0, DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+let quality = 1;                 // 0.3 … 1, se adapta solo según FPS
+let landmarker = null, mpDelegate = 'GPU', mpReady = false, mpFailed = false;
+let stream = null, camOn = false, camStarting = false;
+let lastVideoTime = -1, detMs = 0, frameNo = 0;
+let wakeLock = null;
+
+const hand = { present: false, pointing: false, has: false, x: 0, y: 0, onCount: 0, offCount: 0, lostFrames: 0 };
+let trail = [];                  // {x,y,t}
+let cooldownUntil = 0;
+const portals = [];
+let createdTotal = 0;
+
+/* ---------------- Sprites de brillo (pre-renderizados, baratos) ---------------- */
+function makeGlow(size, stops) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'), h = size / 2;
+  const gr = g.createRadialGradient(h, h, 0, h, h, h);
+  stops.forEach(([o, col]) => gr.addColorStop(o, col));
+  g.fillStyle = gr; g.fillRect(0, 0, size, size);
+  return c;
+}
+const GLOW_HOT  = makeGlow(64, [[0, 'rgba(255,255,235,1)'], [0.2, 'rgba(255,220,120,.9)'], [0.5, 'rgba(255,140,30,.35)'], [1, 'rgba(255,80,0,0)']]);
+const GLOW_WARM = makeGlow(64, [[0, 'rgba(255,230,160,1)'], [0.3, 'rgba(255,150,40,.6)'], [1, 'rgba(255,60,0,0)']]);
+
+/* ---------------- Tamaño de pantalla ---------------- */
+function resize() {
+  const oW = W, oH = H, oM = M;
+  W = window.innerWidth; H = window.innerHeight; M = Math.min(W, H);
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  if (oW && oH) {  // mantener portales en el mismo lugar relativo tras rotar/redimensionar
+    for (const p of portals) { p.x *= W / oW; p.y *= H / oH; p.r *= M / oM; }
+    trail.length = 0;
+  }
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------------- Mapeo video -> pantalla (cover + espejo) ---------------- */
+const view = { ox: 0, oy: 0, dw: 0, dh: 0, ok: false };
+function computeView() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) { view.ok = false; return; }
+  const s = Math.max(W / vw, H / vh);
+  view.dw = vw * s; view.dh = vh * s; view.ox = (W - view.dw) / 2; view.oy = (H - view.dh) / 2; view.ok = true;
+}
+function toScreen(lm) { return { x: W - (view.ox + lm.x * view.dw), y: view.oy + lm.y * view.dh }; }
+
+/* =====================================================================
+   MEDIAPIPE
+   ===================================================================== */
+async function loadMediaPipe() {
+  mpFailed = false; setMpStatus('Cargando detector de manos…');
+  try {
+    const vision = await import(`${MP_BASE}/vision_bundle.mjs`);
+    const { HandLandmarker, FilesetResolver } = vision;
+    const fileset = await FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
+    const make = delegate => HandLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate },
+      runningMode: 'VIDEO', numHands: 1,
+      minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5
+    });
+    try { landmarker = await make('GPU'); mpDelegate = 'GPU'; }
+    catch (e) { console.warn('GPU no disponible, usando CPU', e); landmarker = await make('CPU'); mpDelegate = 'CPU'; }
+    window.__makeLandmarker = make;
+    mpReady = true;
+    setMpStatus('Detector listo ✓');
+  } catch (e) {
+    console.error(e);
+    mpFailed = true;
+    setMpStatus('No se pudo cargar el detector de manos. Revisá tu conexión a internet y recargá la página.', true);
+  }
+  updateStatus();
+}
+async function fallbackToCPU() {
+  if (mpDelegate === 'CPU' || !window.__makeLandmarker) return;
+  mpReady = false;
+  try { landmarker && landmarker.close(); } catch (e) {}
+  try { landmarker = await window.__makeLandmarker('CPU'); mpDelegate = 'CPU'; mpReady = true; }
+  catch (e) { mpFailed = true; console.error(e); }
+}
+function setMpStatus(t, err) { const el = $('mpStatus'); el.textContent = t; el.style.color = err ? '#fca5a5' : ''; }
+
+function detect(now) {
+  if (!mpReady || !camOn || video.readyState < 2) return;
+  if (video.currentTime === lastVideoTime) return;
+  // En teléfonos lentos detectamos cuadro por medio para que el render no se trabe
+  if (detMs > 30 && (frameNo & 1)) return;
+  lastVideoTime = video.currentTime;
+  const t0 = performance.now();
+  let res;
+  try { res = landmarker.detectForVideo(video, now); }
+  catch (e) { console.warn(e); fallbackToCPU(); return; }
+  detMs = detMs * 0.85 + (performance.now() - t0) * 0.15;
+  handleHand(res, now);
+}
+
+/* ---------------- Gesto: índice apuntando ---------------- */
+// Usa landmarks 3D "world" (metros): el índice tiene que estar estirado y
+// al menos 2 de los otros 3 dedos doblados. Funciona aunque el dedo apunte
+// directo a la cámara porque mide en 3D, no en la imagen plana.
+function isPointing(L) {
+  const d = (a, b) => Math.hypot(L[a].x - L[b].x, L[a].y - L[b].y, L[a].z - L[b].z);
+  const ratio = (tip, pip) => d(0, tip) / (d(0, pip) || 1e-6);
+  const idx = ratio(8, 6), mid = ratio(12, 10), ring = ratio(16, 14), pinky = ratio(20, 18);
+  let curled = 0;
+  if (mid < 1.0) curled++; if (ring < 1.0) curled++; if (pinky < 1.0) curled++;
+  return idx > 1.0 && curled >= 2 && idx - mid > 0.1;
+}
+
+function handleHand(res, now) {
+  const lms = res && res.landmarks && res.landmarks[0];
+  if (!lms) {
+    hand.present = false;
+    if (++hand.lostFrames > 4) { hand.pointing = false; hand.has = false; hand.onCount = hand.offCount = 0; trail.length = 0; }
+    return;
+  }
+  hand.present = true; hand.lostFrames = 0;
+  computeView();
+  const p = toScreen(lms[8]);   // punta del índice
+  const world = res.worldLandmarks && res.worldLandmarks[0];
+  fingerSample(p.x, p.y, isPointing(world || lms), now);
+}
+
+/* Punto de entrada común: posición de la punta del dedo en pantalla */
+function fingerSample(x, y, pointingNow, now) {
+  // Suavizado adaptativo: más suave quieto, más rápido en movimiento
+  if (!hand.has) { hand.x = x; hand.y = y; hand.has = true; }
+  else {
+    const dd = Math.hypot(x - hand.x, y - hand.y);
+    const a = clamp(0.35 + dd / (M * 0.08), 0.35, 0.9);
+    hand.x += (x - hand.x) * a; hand.y += (y - hand.y) * a;
+  }
+  // Histéresis para que el estado "apuntando" no parpadee
+  if (pointingNow) { hand.onCount++; hand.offCount = 0; } else { hand.offCount++; hand.onCount = 0; }
+  if (!hand.pointing && hand.onCount >= 2) { hand.pointing = true; trail.length = 0; }
+  if (hand.pointing && hand.offCount >= 4) { hand.pointing = false; trail.length = 0; }
+  if (!hand.pointing) return;
+
+  const last = trail[trail.length - 1];
+  if (last && Math.hypot(hand.x - last.x, hand.y - last.y) > M * 0.6) trail.length = 0; // salto enorme = error de tracking
+  if (!last || trail.length === 0 || Math.hypot(hand.x - last.x, hand.y - last.y) > 1.5) trail.push({ x: hand.x, y: hand.y, t: now });
+  while (trail.length && now - trail[0].t > 2600) trail.shift();
+  if (trail.length > 160) trail.shift();
+  if (now >= cooldownUntil) checkCircle(now);
+}
+
+/* ---------------- Reconocimiento de círculo ---------------- */
+// Busca, desde el punto más reciente hacia atrás, el tramo más corto que:
+//  - gire ≥ 310° alrededor de su centro,
+//  - tenga radio casi constante (coef. de variación ≤ 0.3),
+//  - gire siempre en el mismo sentido (≥ 78% de los pasos),
+//  - sea aproximadamente redondo (relación ancho/alto 0.5–2),
+//  - tenga un tamaño y duración razonables.
+const SWEEP_MIN = TAU * 0.9;
+let lastCand = null;
+function checkCircle(now) {
+  const n = trail.length;
+  if (n < 8) return null;
+  const minR = M * 0.07, maxR = M * 0.55;
+  for (let s = n - 7; s >= 0; s--) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = s; i < n; i++) {
+      const p = trail[i];
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+    const w = maxX - minX, h = maxY - minY;
+    if (w < minR * 1.6 && h < minR * 1.6) continue;
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    let sweep = 0, pos = 0, neg = 0, sR = 0, sR2 = 0;
+    let prevA = Math.atan2(trail[s].y - cy, trail[s].x - cx);
+    for (let i = s; i < n; i++) {
+      const dx = trail[i].x - cx, dy = trail[i].y - cy, r = Math.hypot(dx, dy);
+      sR += r; sR2 += r * r;
+      if (i > s) {
+        const a = Math.atan2(dy, dx);
+        let da = a - prevA;
+        if (da > Math.PI) da -= TAU; else if (da < -Math.PI) da += TAU;
+        sweep += da; prevA = a;
+        if (da > 0.015) pos++; else if (da < -0.015) neg++;
+      }
+    }
+    const abs = Math.abs(sweep);
+    if (abs < SWEEP_MIN) continue;
+    if (abs > TAU * 1.6) break;
+    const cnt = n - s, meanR = sR / cnt;
+    const cv = Math.sqrt(Math.max(0, sR2 / cnt - meanR * meanR)) / meanR;
+    const mono = Math.max(pos, neg) / Math.max(1, pos + neg);
+    const aspect = w / Math.max(1, h);
+    const dur = trail[n - 1].t - trail[s].t;
+    // largo real del trazo comparado con el de un arco ideal del mismo radio
+    let len = 0;
+    for (let i = s + 1; i < n; i++) len += Math.hypot(trail[i].x - trail[i - 1].x, trail[i].y - trail[i - 1].y);
+    const lenRatio = len / (meanR * abs);
+    const gap = Math.hypot(trail[n - 1].x - trail[s].x, trail[n - 1].y - trail[s].y) / meanR;
+    lastCand = { cv, mono, aspect, dur, lenRatio, gap, meanR, cnt, sweep: abs };
+    if (meanR < minR || meanR > maxR || cnt < 7) continue;
+    if (cv > 0.24 || mono < 0.82 || aspect < 0.55 || aspect > 1.8 || dur < 220 || dur > 2600) continue;
+    if (lenRatio < 0.8 || lenRatio > 1.3 || gap > 0.85) continue;
+    trail.length = 0;
+    cooldownUntil = now + 700;
+    return createPortal(cx, cy, meanR * 1.05, Math.sign(sweep) || 1, now);
+  }
+  return null;
+}
+
+/* =====================================================================
+   PORTALES
+   ===================================================================== */
+function createPortal(x, y, r, spin, now) {
+  r = clamp(r, M * 0.06, M * 0.48);
+  const orbs = [];
+  const nOrbs = Math.round(clamp(10 + r * 0.09, 12, 36));
+  for (let i = 0; i < nOrbs; i++) orbs.push({ a: rand(0, TAU), dr: rand(-0.09, 0.16), sp: rand(0.6, 2.2), sz: rand(5, 15), ph: rand(0, TAU) });
+  const arcs = [];
+  for (let i = 0; i < 7; i++) arcs.push({ a: rand(0, TAU), len: rand(0.25, 0.9), sp: rand(2.2, 4.5), off: rand(-0.03, 0.05), w: rand(1.5, 3.5) });
+  const p = { x, y, r, spin, born: performance.now(), closeAt: 0, seed: rand(0, 100), emit: 0, orbs, arcs };
+  portals.push(p);
+  createdTotal++;
+  // estallido inicial
+  const burst = Math.round(80 * quality);
+  for (let i = 0; i < burst; i++) {
+    const a = rand(0, TAU), sp = rand(120, 520);
+    spawnSpark(x + Math.cos(a) * r * 0.2, y + Math.sin(a) * r * 0.2, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.3, 0.9), rand(0.8, 1.4));
+  }
+  if (navigator.vibrate) { try { navigator.vibrate(25); } catch (e) {} }
+  updateCount();
+  return p;
+}
+
+function clearPortals() {
+  const now = performance.now();
+  for (const p of portals) if (!p.closeAt) {
+    p.closeAt = now;
+    for (let i = 0; i < 30 * quality; i++) {
+      const a = rand(0, TAU), sp = rand(80, 300);
+      spawnSpark(p.x + Math.cos(a) * p.r, p.y + Math.sin(a) * p.r, -Math.cos(a) * sp, -Math.sin(a) * sp, rand(0.2, 0.5), 1);
+    }
+  }
+  updateCount();
+}
+function activePortals() { let c = 0; for (const p of portals) if (!p.closeAt) c++; return c; }
+
+const easeOutBack = k => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); };
+function portalRadius(p, now) {
+  const age = (now - p.born) / 1000;
+  let R = p.r * easeOutBack(clamp(age / 0.6, 0, 1));
+  if (p.closeAt) { const k = clamp((now - p.closeAt) / 350, 0, 1); R *= 1 - k * k; }
+  return Math.max(0, R);
+}
+
+/* ---------------- Chispas (pool sin basura) ---------------- */
+const MAX_SPARKS = 900;
+const sparks = []; let nSparks = 0;
+function spawnSpark(x, y, vx, vy, life, w) {
+  if (nSparks >= MAX_SPARKS * quality) return;
+  let s = sparks[nSparks];
+  if (!s) { s = {}; sparks[nSparks] = s; }
+  s.x = x; s.y = y; s.vx = vx; s.vy = vy; s.life = life; s.max = life; s.w = w;
+  nSparks++;
+}
+function updateSparks(dt) {
+  const drag = Math.pow(0.12, dt), g = 300 * dt;
+  for (let i = 0; i < nSparks;) {
+    const s = sparks[i];
+    s.life -= dt;
+    if (s.life <= 0) { nSparks--; sparks[i] = sparks[nSparks]; sparks[nSparks] = s; continue; }
+    s.vx *= drag; s.vy = s.vy * drag + g;
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    i++;
+  }
+}
+const SPARK_BANDS = [
+  { lo: 0.72, hi: 1.01, col: '#fffbe8', w: 2.3, a: 1 },
+  { lo: 0.48, hi: 0.72, col: '#ffd760', w: 1.9, a: 1 },
+  { lo: 0.24, hi: 0.48, col: '#ff9a2a', w: 1.5, a: 0.9 },
+  { lo: 0.0,  hi: 0.24, col: '#ff5410', w: 1.1, a: 0.7 }
+];
+function drawSparks() {
+  ctx.lineCap = 'round';
+  for (const b of SPARK_BANDS) {
+    ctx.beginPath();
+    let any = false;
+    for (let i = 0; i < nSparks; i++) {
+      const s = sparks[i], f = s.life / s.max;
+      if (f < b.lo || f >= b.hi) continue;
+      const k = 0.032 * s.w;
+      ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - s.vx * k, s.y - s.vy * k);
+      any = true;
+    }
+    if (!any) continue;
+    ctx.globalAlpha = b.a; ctx.strokeStyle = b.col; ctx.lineWidth = b.w; ctx.stroke();
+  }
+  // halo en las chispas más calientes
+  if (quality > 0.55) {
+    ctx.globalAlpha = 0.5;
+    for (let i = 0; i < nSparks; i++) {
+      const s = sparks[i];
+      if (s.life / s.max < 0.7) continue;
+      const z = 9 * s.w;
+      ctx.drawImage(GLOW_HOT, s.x - z / 2, s.y - z / 2, z, z);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ---------------- Dibujo de un portal ---------------- */
+const LINE_COLS = ['#ff8c1f', '#ffc94a', '#ff6a10', '#ffe08a', '#ffa733', '#fff1c4', '#ff7a1a'];
+const LINE_WID  = [3.2, 1.6, 2.2, 1.1, 2.6, 1.0, 1.8];
+
+function emitPortalSparks(p, R, dt) {
+  if (p.closeAt || R < 4) return;
+  p.emit += (45 + R * 1.5) * quality * dt;
+  while (p.emit >= 1) {
+    p.emit--;
+    const a = rand(0, TAU), ca = Math.cos(a), sa = Math.sin(a);
+    const rr = R * rand(0.97, 1.06);
+    const sp = rand(110, 330) * (0.6 + R / 260);
+    const out = rand(-10, 70);
+    // tangente en el sentido de giro (como las chispas del anillo de Doctor Strange)
+    spawnSpark(p.x + ca * rr, p.y + sa * rr, -sa * sp * p.spin + ca * out, ca * sp * p.spin + sa * out, rand(0.22, 0.75), rand(0.7, 1.25));
+  }
+}
+
+// Tablas por portal (se recalculan solo si cambia la resolución)
+function lineTables(p, N) {
+  if (p.tab && p.tab.N === N) return p.tab;
+  const cos = new Float32Array(N), sin = new Float32Array(N), lines = [];
+  for (let i = 0; i < N; i++) { const a = i / N * TAU; cos[i] = Math.cos(a); sin[i] = Math.sin(a); }
+  for (let k = 0; k < 7; k++) {
+    const f1 = 5 + (k % 3), f2 = 11 + k, f3 = 19 + 2 * k, tb = new Float32Array(N * 6);
+    for (let i = 0; i < N; i++) {
+      const a = i / N * TAU, o = i * 6;
+      tb[o] = Math.sin(a * f1); tb[o + 1] = Math.cos(a * f1);
+      tb[o + 2] = Math.sin(a * f2); tb[o + 3] = Math.cos(a * f2);
+      tb[o + 4] = Math.sin(a * f3); tb[o + 5] = Math.cos(a * f3);
+    }
+    lines.push(tb);
+  }
+  return (p.tab = { N, cos, sin, lines });
+}
+
+function drawPortalRim(p, R, t) {
+  const { x, y, spin, seed } = p;
+  // 1) brillo interior en el borde
+  const g = ctx.createRadialGradient(x, y, R * 0.62, x, y, R);
+  g.addColorStop(0, 'rgba(255,120,20,0)');
+  g.addColorStop(0.75, 'rgba(255,120,20,0.10)');
+  g.addColorStop(1, 'rgba(255,160,50,0.42)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill();
+
+  // 2) bandas de resplandor suaves
+  ctx.lineWidth = R * 0.18 + 6; ctx.strokeStyle = 'rgba(255,100,15,0.10)';
+  ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.stroke();
+  ctx.lineWidth = R * 0.07 + 3; ctx.strokeStyle = 'rgba(255,150,40,0.22)'; ctx.stroke();
+
+  // 3) líneas de energía irregulares
+  //    El ruido usa tablas precalculadas: sin(a·f + w·t) = sin(a·f)·cos(w·t) + cos(a·f)·sin(w·t),
+  //    así cada punto cuesta solo sumas y multiplicaciones. La rotación va por transformación.
+  const L = quality > 0.7 ? 7 : quality > 0.45 ? 5 : 4;
+  const T = lineTables(p, quality > 0.6 ? 96 : quality > 0.4 ? 64 : 44);
+  const N = T.N;
+  ctx.lineJoin = 'round';
+  for (let k = 0; k < L; k++) {
+    const ph = seed + k * 1.73;
+    const amp2 = (R * (0.022 + 0.012 * (k % 3)) + 1.5) * 2;
+    const base = R * (1 + ((k % 2) ? 0.012 : -0.012));
+    const w1 = t * 4.3 + ph, w2 = -t * 7.9 + ph * 2, w3 = t * 12.7 + ph * 3;
+    const c1 = Math.cos(w1) * 0.5, s1 = Math.sin(w1) * 0.5, c2 = Math.cos(w2) * 0.3, s2 = Math.sin(w2) * 0.3,
+          c3 = Math.cos(w3) * 0.2, s3 = Math.sin(w3) * 0.2;
+    const tb = T.lines[k], cs = T.cos, sn = T.sin;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(t * spin * (1.1 + k * 0.33));
+    ctx.beginPath();
+    for (let i = 0; i <= N; i++) {
+      const j = i === N ? 0 : i, o = j * 6;
+      const off = tb[o] * c1 + tb[o + 1] * s1 + tb[o + 2] * c2 + tb[o + 3] * s2 + tb[o + 4] * c3 + tb[o + 5] * s3
+                + (Math.random() - 0.5) * 0.45;
+      const rr = base + off * amp2;
+      i ? ctx.lineTo(cs[j] * rr, sn[j] * rr) : ctx.moveTo(cs[j] * rr, sn[j] * rr);
+    }
+    const flicker = 0.5 + 0.5 * Math.sin(t * (7 + k * 1.9) + ph);
+    ctx.globalAlpha = clamp(0.28 + 0.55 * flicker * rand(0.75, 1), 0, 1);
+    ctx.strokeStyle = LINE_COLS[k]; ctx.lineWidth = LINE_WID[k];
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+
+  // 4) núcleo brillante
+  ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(255,244,210,0.85)';
+  ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.stroke();
+
+  // 5) arcos veloces que recorren el anillo
+  ctx.lineCap = 'round';
+  for (const a of p.arcs) {
+    const st = a.a + t * a.sp * spin;
+    ctx.globalAlpha = 0.45 + 0.4 * Math.sin(t * 9 + a.a * 3) ** 2;
+    ctx.strokeStyle = '#ffe7a0'; ctx.lineWidth = a.w;
+    ctx.beginPath(); ctx.arc(x, y, R * (1 + a.off), st, st + a.len); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // 6) partículas que orbitan
+  for (const o of p.orbs) {
+    const aa = o.a + t * o.sp * spin;
+    const rr = R * (1 + o.dr + 0.03 * Math.sin(t * 3 + o.ph));
+    const z = o.sz * (0.7 + 0.5 * Math.sin(t * 5 + o.ph)) * (0.5 + R / (M * 0.5));
+    ctx.globalAlpha = 0.5 + 0.5 * Math.sin(t * 6.3 + o.ph) ** 2;
+    ctx.drawImage(o.dr > 0.06 ? GLOW_WARM : GLOW_HOT, x + Math.cos(aa) * rr - z, y + Math.sin(aa) * rr - z, z * 2, z * 2);
+  }
+  ctx.globalAlpha = 1;
+
+  // 7) destello de apertura
+  const age = t - p.born / 1000;
+  if (age < 0.5) {
+    const k = 1 - age / 0.5;
+    ctx.globalAlpha = k * 0.8;
+    const z = R * 2.6;
+    ctx.drawImage(GLOW_HOT, x - z / 2, y - z / 2, z, z);
+    ctx.globalAlpha = 1;
+  }
+}
+
+/* ---------------- Trazo del dedo mientras dibuja ---------------- */
+function drawTrail(now) {
+  const n = trail.length;
+  if (n > 1) {
+    const chunks = 8, per = Math.ceil(n / chunks);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (let c = 0; c < chunks; c++) {
+      const s = c * per, e = Math.min(n - 1, s + per);
+      if (s >= e) break;
+      ctx.beginPath(); ctx.moveTo(trail[s].x, trail[s].y);
+      for (let i = s + 1; i <= e; i++) ctx.lineTo(trail[i].x, trail[i].y);
+      const k = (c + 1) / chunks;
+      ctx.globalAlpha = 0.15 + 0.6 * k;
+      ctx.strokeStyle = '#ff9a2a'; ctx.lineWidth = 7; ctx.stroke();
+      ctx.strokeStyle = '#fff0c0'; ctx.lineWidth = 2; ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+function drawFinger(now, dt) {
+  if (!hand.present || !hand.has) return;
+  const { x, y } = hand;
+  if (hand.pointing) {
+    const z = 46;
+    ctx.globalAlpha = 0.9; ctx.drawImage(GLOW_HOT, x - z / 2, y - z / 2, z, z); ctx.globalAlpha = 1;
+    const k = 30 * quality * dt;
+    for (let i = 0; i < k || Math.random() < k - i; i++) {
+      const a = rand(0, TAU), sp = rand(30, 140);
+      spawnSpark(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.15, 0.45), 0.6);
+    }
+  } else {
+    ctx.globalAlpha = 0.7; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+  }
+}
+
+/* =====================================================================
+   BUCLE PRINCIPAL
+   ===================================================================== */
+let lastT = performance.now(), ftAvg = 16, qTimer = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now; frameNo++;
+  ftAvg = ftAvg * 0.92 + dt * 1000 * 0.08;
+  qTimer += dt;
+  if (qTimer > 1) {          // calidad adaptativa
+    qTimer = 0;
+    if (ftAvg > 38 && quality > 0.3) quality = Math.max(0.3, quality - 0.15);
+    else if (ftAvg < 24 && quality < 1) quality = Math.min(1, quality + 0.1);
+    if (quality <= 0.3 && ftAvg > 45 && DPR > 1) { DPR = 1; resize(); }
+  }
+
+  detect(now);
+  const t = now / 1000;
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+
+  // 1) cámara espejada a pantalla completa
+  const camVisible = camOn && video.readyState >= 2;
+  if (camVisible) {
+    computeView();
+    ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1);
+    ctx.drawImage(video, view.ox, view.oy, view.dw, view.dh);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = '#050302'; ctx.fillRect(0, 0, W, H);
+  }
+
+  // limpiar portales cerrados
+  for (let i = portals.length - 1; i >= 0; i--) if (portals[i].closeAt && now - portals[i].closeAt > 360) portals.splice(i, 1);
+
+  // 2) interior: inversión real de colores (blanco − píxel) recortada al círculo
+  if (camVisible) {
+    ctx.globalCompositeOperation = 'difference';
+    ctx.fillStyle = '#ffffff';
+    for (const p of portals) {
+      const R = portalRadius(p, now);
+      if (R < 1) continue;
+      ctx.beginPath(); ctx.arc(p.x, p.y, R * 0.985, 0, TAU); ctx.fill();
+    }
+  }
+
+  // 3a) base anaranjada (normal) para que el anillo conserve su color sobre fondos claros
+  ctx.globalCompositeOperation = 'source-over';
+  for (const p of portals) {
+    const R = portalRadius(p, now);
+    if (R < 2) continue;
+    ctx.lineWidth = R * 0.09 + 4; ctx.strokeStyle = 'rgba(200,70,0,0.42)';
+    ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.stroke();
+  }
+  // 3b) energía: anillos, chispas, partículas (mezcla aditiva)
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of portals) {
+    const R = portalRadius(p, now);
+    if (R < 1) continue;
+    emitPortalSparks(p, R, dt);
+    drawPortalRim(p, R, t);
+  }
+  drawTrail(now);
+  drawFinger(now, dt);
+  updateSparks(dt);
+  drawSparks();
+  ctx.globalCompositeOperation = 'source-over';
+
+  if ((frameNo & 7) === 0) updateStatus();
+}
+
+/* =====================================================================
+   CÁMARA (frontal, getUserMedia estándar, pensada para Chrome Android)
+   ===================================================================== */
+// Estados: idle → starting → running · paused (el usuario la apagó) · error
+let camState = 'idle';
+let permStatus = null;            // PermissionStatus de la Permissions API (si existe)
+let lastAutoRestart = 0;
+let needsRestart = false;
+const CAM_OK_KEY = 'hp_cam_ok';
+
+const isLocalhost = () => ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const isHttps = () => location.protocol === 'https:' || isLocalhost();
+const canUseCamera = () => window.isSecureContext && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+/* Estado del permiso SIN pedirlo: 'granted' | 'denied' | 'prompt' | 'unknown' */
+async function queryCameraPermission() {
+  try {
+    if (navigator.permissions && navigator.permissions.query) {
+      const st = await navigator.permissions.query({ name: 'camera' });
+      if (!permStatus) { permStatus = st; st.onchange = onPermissionChange; }
+      return st.state;
+    }
+  } catch (e) { /* algunos navegadores no aceptan 'camera' */ }
+  try {   // alternativa: los nombres de las cámaras solo se ven si ya hay permiso
+    const ds = await navigator.mediaDevices.enumerateDevices();
+    if (ds.some(d => d.kind === 'videoinput' && d.label)) return 'granted';
+  } catch (e) {}
+  return 'unknown';
+}
+function onPermissionChange() {
+  const st = permStatus && permStatus.state;
+  if (st === 'granted' && camState !== 'running' && camState !== 'starting' && camState !== 'paused') startCamera({ auto: true });
+  if (st === 'denied') { stopStream(); camState = 'error'; showScreen(isHttps() ? 'blocked' : 'local'); }
+}
+
+/* Abre SOLO la cámara frontal. Orden: facingMode exacto → facingMode preferido →
+   dispositivo cuyo nombre indique frontal. Si el resultado es la trasera, se descarta. */
+const FRONT_RE = /front|frontal|user|selfie|facing front|delantera/i;
+const BASE_VIDEO = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } };
+async function openFrontStream() {
+  const gum = video => navigator.mediaDevices.getUserMedia({ audio: false, video });
+  let st = null, lastErr = null;
+  for (const fm of [{ exact: 'user' }, 'user']) {
+    try { st = await gum({ ...BASE_VIDEO, facingMode: fm }); break; }
+    catch (e) {
+      if (e.name === 'OverconstrainedError' || e.name === 'ConstraintNotSatisfiedError') { lastErr = e; continue; }
+      throw e;   // permisos, cámara ocupada, etc.: se informa tal cual
+    }
+  }
+  const isRear = s => { const t = s && s.getVideoTracks()[0]; const fm = t && t.getSettings ? t.getSettings().facingMode : ''; return fm === 'environment'; };
+  if (!st || isRear(st)) {
+    if (st) st.getTracks().forEach(t => t.stop());
+    st = null;
+    const ds = await navigator.mediaDevices.enumerateDevices();
+    const front = ds.find(d => d.kind === 'videoinput' && FRONT_RE.test(d.label));
+    if (front) st = await gum({ ...BASE_VIDEO, deviceId: { exact: front.deviceId } });
+  }
+  if (!st || isRear(st)) {
+    if (st) st.getTracks().forEach(t => t.stop());
+    const err = new Error('No se encontró cámara frontal'); err.name = lastErr ? 'OverconstrainedError' : 'NotFoundError';
+    throw err;
+  }
+  return st;
+}
+
+function waitForVideoFrames() {
+  return new Promise(resolve => {
+    if (video.readyState >= 2 && video.videoWidth) return resolve();
+    const done = () => { video.removeEventListener('loadeddata', done); clearTimeout(to); resolve(); };
+    video.addEventListener('loadeddata', done);
+    const to = setTimeout(done, 4000);
+  });
+}
+
+async function startCamera(opts = {}) {
+  if (camState === 'starting' || (camState === 'running' && stream)) return;
+  if (!canUseCamera()) { camState = 'error'; showScreen('insecure'); return; }
+  camState = 'starting';
+  showScreen('starting');
+  try {
+    stopStream();
+    stream = await openFrontStream();
+    const track = stream.getVideoTracks()[0];
+    track.addEventListener('ended', onTrackEnded);
+    track.addEventListener('mute', () => updateStatus());
+    track.addEventListener('unmute', () => { video.play().catch(() => {}); updateStatus(); });
+    video.srcObject = stream;
+    video.muted = true;
+    try { await video.play(); }
+    catch (e) {
+      // Si Chrome no deja reproducir sin un toque, se pide un toque (no se vuelve a pedir permiso)
+      if (e.name === 'NotAllowedError') { camState = 'error'; showScreen('tap'); return; }
+      throw e;
+    }
+    await waitForVideoFrames();
+    camOn = true; camState = 'running'; lastVideoTime = -1; needsRestart = false;
+    lsSet(CAM_OK_KEY, '1');
+    hideScreen();
+    requestWakeLock();
+  } catch (e) {
+    console.error('Cámara:', e);
+    stopStream();
+    camState = 'error';
+    await showCameraError(e);
+  } finally {
+    updateCamIcon(); updateStatus();
+  }
+}
+
+async function showCameraError(e) {
+  const name = e && e.name;
+  let framed = false;
+  try { framed = window.self !== window.top; } catch (err) { framed = true; }
+  if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+    const st = await queryCameraPermission();
+    if (framed) showScreen('framed');
+    else if (!isHttps()) showScreen('local');
+    else if (st === 'denied') showScreen('blocked');
+    else showScreen('dismissed');          // cerró el cartel sin elegir
+  }
+  else if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') showScreen('busy');
+  else if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') showScreen('nofront');
+  else showScreen('generic', e && e.message);
+}
+
+function stopStream() {
+  if (stream) stream.getTracks().forEach(t => { t.removeEventListener('ended', onTrackEnded); t.stop(); });
+  stream = null;
+  try { video.pause(); } catch (e) {}
+  video.srcObject = null;
+  camOn = false;
+  hand.present = false; hand.pointing = false; hand.has = false; trail.length = 0;
+  releaseWakeLock();
+}
+function pauseCamera() {            // apagado a pedido del usuario (no es un error)
+  stopStream(); camState = 'paused'; updateCamIcon(); updateStatus();
+}
+
+/* Android puede cortar la cámara al minimizar Chrome o si otra app la toma.
+   Con el permiso ya concedido se reabre sola, sin volver a preguntar. */
+function onTrackEnded() {
+  if (camState !== 'running') return;
+  stopStream(); camState = 'idle';
+  if (document.visibilityState === 'visible') autoRestart();
+  else needsRestart = true;
+  updateCamIcon(); updateStatus();
+}
+function autoRestart() {
+  const now = Date.now();
+  if (now - lastAutoRestart < 4000) { camState = 'error'; showScreen('busy'); return; }  // evita bucles
+  lastAutoRestart = now;
+  setTimeout(() => startCamera({ auto: true }), 300);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (needsRestart) { needsRestart = false; autoRestart(); return; }
+  if (camState === 'running') {
+    const t = stream && stream.getVideoTracks()[0];
+    if (!t || t.readyState === 'ended') { stopStream(); camState = 'idle'; autoRestart(); }
+    else { video.play().catch(() => {}); requestWakeLock(); }
+  }
+});
+
+async function requestWakeLock() {
+  try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (e) {}
+}
+function releaseWakeLock() { try { wakeLock && wakeLock.release(); } catch (e) {} wakeLock = null; }
+
+/* =====================================================================
+   PANTALLA DE INICIO / ESTADOS DE LA CÁMARA
+   ===================================================================== */
+const PERMS_HELP = 'Revisá estos dos lugares y después tocá <b>Reintentar</b>:<br>' +
+  '1) En Chrome: <i>⋮ → Configuración → Configuración de sitios → Cámara</i>. Si esta página aparece en <b>Bloqueados</b>, tocala y elegí <b>Permitir</b>.<br>' +
+  '2) En el teléfono: <i>Ajustes → Aplicaciones → Chrome → Permisos → Cámara → Permitir solo mientras se usa la app</i>.';
+const SCREENS = {
+  ask:      { steps: true, btn: 'Activar cámara' },
+  starting: { spin: true, msg: null, sub: 'Iniciando cámara frontal…' },
+  tap:      { btn: 'Tocar para empezar', sub: 'La cámara ya tiene permiso. Tocá el botón para mostrar el video.' },
+  dismissed:{ err: '<b>No se eligió ninguna opción.</b> Tocá el botón y, cuando Chrome pregunte, elegí <b>Permitir</b>.', btn: 'Activar cámara' },
+  blocked:  { err: '<b>El permiso de cámara está bloqueado</b> para esta página.<br>' + PERMS_HELP, btn: 'Reintentar' },
+  busy:     { err: '<b>La cámara está ocupada</b> por otra app (videollamada, cámara, otra pestaña). Cerrala y tocá Reintentar.', btn: 'Reintentar' },
+  nofront:  { err: '<b>No se encontró la cámara frontal</b> en este dispositivo.', btn: 'Reintentar' },
+  insecure: { err: '<b>Esta página no se abrió por HTTPS</b>, y Chrome solo permite la cámara en páginas seguras.<br>Abrí el juego desde su dirección <b>https://</b> (por ejemplo GitHub Pages).' },
+  local:    { err: '<b>El juego está abierto como archivo del teléfono.</b> En Android, Chrome no le da la cámara a archivos locales (por eso no aparece la opción de Permisos).<br>Tiene que abrirse desde una dirección <b>https://</b>, por ejemplo GitHub Pages.', btn: 'Reintentar' },
+  framed:   { err: '<b>El juego está dentro de una vista previa</b> (por ejemplo la de Claude) que no permite la cámara.<br>Abrilo directamente en Chrome desde su dirección https://.' },
+  generic:  { err: '<b>No se pudo abrir la cámara.</b>', btn: 'Reintentar' }
+};
+function showScreen(kind, detail) {
+  const c = SCREENS[kind] || SCREENS.generic;
+  $('overlay').classList.remove('hidden');
+  $('hud').classList.toggle('off', !(camOn || camState === 'paused'));
+  $('steps').style.display = c.steps ? '' : 'none';
+  $('spin').classList.toggle('show', !!c.spin);
+  const m = $('msg');
+  if (c.err) { m.innerHTML = c.err + (detail ? '<br><small>' + String(detail).replace(/[<>&]/g, '') + '</small>' : ''); m.classList.add('show'); }
+  else m.classList.remove('show');
+  $('sub').textContent = c.sub || 'Abrí portales dibujando círculos en el aire';
+  const b = $('goBtn');
+  b.classList.toggle('hide', !c.btn); b.textContent = c.btn || ''; b.dataset.kind = kind;
+  // Aviso de HTTPS (solo informativo) cuando se abrió como archivo local
+  const n = $('note');
+  const local = canUseCamera() && !isHttps() && kind !== 'insecure';
+  n.innerHTML = local ? 'Abierto como archivo local: Chrome puede volver a pedir el permiso cada vez. Desde una dirección <b>https://</b> lo recuerda.' : '';
+  n.classList.toggle('show', local);
+}
+function hideScreen() { $('overlay').classList.add('hidden'); $('hud').classList.remove('off'); }
+
+$('goBtn').addEventListener('click', () => {
+  if ($('goBtn').dataset.kind === 'tap') {
+    camState = 'starting';
+    video.play().then(waitForVideoFrames).then(() => {
+      camOn = true; camState = 'running'; lastVideoTime = -1; hideScreen(); requestWakeLock(); updateCamIcon(); updateStatus();
+    }).catch(e => { camState = 'error'; showCameraError(e); });
+    return;
+  }
+  startCamera();
+});
+
+/* =====================================================================
+   INTERFAZ
+   ===================================================================== */
+function updateCount() { $('count').textContent = activePortals(); }
+
+const ICON_CAM = '<path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>';
+function updateCamIcon() {
+  $('camIco').innerHTML = ICON_CAM;              // mismo ícono; en pausa se ve atenuado
+  $('camBtn').classList.toggle('off', !camOn);
+  $('camBtn').setAttribute('aria-label', camOn ? 'Pausar cámara' : 'Reanudar cámara');
+}
+
+let lastStatus = '', lastHint = '';
+function updateStatus() {
+  let txt, cls = '';
+  const track = stream && stream.getVideoTracks()[0];
+  if (camState === 'paused') { txt = 'Cámara en pausa'; }
+  else if (!camOn) { txt = camState === 'starting' ? 'Iniciando cámara…' : 'Cámara inactiva'; }
+  else if (track && track.muted) { txt = 'Video pausado por el sistema'; }
+  else if (mpFailed) { txt = 'Detector no disponible'; cls = 'err'; }
+  else if (!mpReady) { txt = 'Cargando detector…'; }
+  else if (!hand.present) { txt = 'Sin mano'; }
+  else if (hand.pointing) { txt = 'Apuntando ☝'; cls = 'point'; }
+  else { txt = 'Mano detectada'; cls = 'hand'; }
+  const key = txt + cls;
+  if (key !== lastStatus) {
+    lastStatus = key;
+    $('statusText').textContent = txt;
+    $('dot').className = 'dot ' + cls;
+  }
+  // pistas solo hasta crear el primer portal
+  let hint = '';
+  if (camOn && createdTotal === 0) {
+    if (mpFailed) hint = 'No se pudo cargar el detector. Revisá la conexión y recargá.';
+    else if (!mpReady) hint = 'Cargando detector de manos…';
+    else if (!hand.present) hint = 'Mostrá tu mano a la cámara';
+    else if (!hand.pointing) hint = 'Cerrá la mano y apuntá solo con el índice hacia la cámara';
+    else hint = 'Dibujá un círculo completo con la punta del dedo';
+  }
+  if (hint !== lastHint) {
+    lastHint = hint;
+    const el = $('hint');
+    if (hint) { el.textContent = hint; el.classList.remove('hide'); } else el.classList.add('hide');
+  }
+}
+
+$('camBtn').addEventListener('click', () => { if (camOn) pauseCamera(); else startCamera(); });
+$('clearBtn').addEventListener('click', clearPortals);
+// evitar zoom por doble toque / gestos del navegador
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('dblclick', e => e.preventDefault());
+
+/* ---------------- Arranque ---------------- */
+async function init() {
+  updateCamIcon(); updateStatus();
+  requestAnimationFrame(frame);
+  loadMediaPipe();                      // en paralelo con la cámara
+  if (!canUseCamera()) { camState = 'error'; showScreen('insecure'); return; }
+  const st = await queryCameraPermission();
+  if (st === 'granted' || (st === 'unknown' && lsGet(CAM_OK_KEY))) startCamera({ auto: true });   // sin volver a preguntar
+  else if (st === 'denied') { camState = 'error'; showScreen(isHttps() ? 'blocked' : 'local'); }
+  else showScreen('ask');
+}
+init();
+
+// Gancho de prueba interno (solo con #test en la URL): permite verificar el
+// reconocedor de círculos sin una mano real. No se activa en uso normal.
+if (location.hash === '#test') {
+  window.__hp = { get q() { return [quality, DPR]; },
+    feed: (x, y, pointing, t) => { hand.present = true; fingerSample(x, y, pointing, t); },
+    get stream() { return stream; }, get camState() { return camState; }, err: n => showCameraError({ name: n }),
+    portals, trail, get cand() { return lastCand; }, get count() { return activePortals(); },
+    reset: () => { trail.length = 0; cooldownUntil = 0; hand.has = false; hand.pointing = false; hand.onCount = 0; }
+  };
+}
+</script>
+</body>
+</html>
